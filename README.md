@@ -9,7 +9,7 @@
 | `master-slave/` | `dsh-master-slave` | 两条 Agent 预设声明 + 两个委派工具 |
 | `master-slave-settings/` | `dsh-master-slave-settings` | 执行代理默认模型的设置页与写盘逻辑 |
 
-安装后 `master-slave` 依赖 `master-slave-settings` 存在：前者负责派单，后者负责把默认模型写进前者的 patch。
+`master-slave` 提供角色和派单流程；`master-slave-settings` 提供模型设置，并将配置写回预设。执行代理交付后，主会话亲自审查和验收；用户要求独立复审时，主会话可另派子代理辅助。
 
 ## 装好之后的样子
 
@@ -35,19 +35,18 @@
 - 需要能写入 `~/.dsh`（Windows 上是 `C:\Users\<用户名>\.dsh`）
 - 执行代理需要至少一个可用的模型 provider，可在 DSH 的模型设置里确认
 
-### 方式一：交给 Agent 做（推荐）
+### 方式一：复制一段话给 Agent
 
-把仓库地址发给任意一个 DSH 会话，附上这段说明：
+在目标机器的 DeepSeek Harness 中打开一个具有 Git、用户目录写权限及插件安装能力的会话，发送以下内容：
 
+```text
+请在这台机器安装主从协作环境：https://github.com/1938321675/dsh-master-slave-bundle
+用 Git 将仓库克隆到独立目录；若已有检出，先检查远端和工作树状态。将 master-slave-settings 和 master-slave 两个目录分别放到当前用户的 ~/.dsh/master-slave-settings 和 ~/.dsh/dsh-master-slave，目录内应直接包含各自的 package.json。若发现已有安装，先保留现有 agentOptions，遇到其他本地修改时先确认更新范围。
+使用 plugin_manager 的 install_bundle，传入目录绝对路径，先安装设置包，再安装预设包。如当前会话没有安装工具，告诉我已完成的步骤，并给出 DSH「插件 → 添加插件 → 安装本地目录」所需的两个路径和顺序。
+确认两个插件包已启用、新会话可选择「主从协作」和「主从协作 · 执行代理」，并检查默认模型路由在本机是否可用。如需更换模型，请给出本机可用选项，由我选择后在设置页保存。请汇报实际验证结果，并保留现有全局与项目规范。
 ```
-克隆 https://github.com/1938321675/dsh-master-slave-bundle 到 ~/.dsh/repos/dsh-master-slave-bundle，
-把仓库里的 master-slave 复制成 ~/.dsh/dsh-master-slave，
-把 master-slave-settings 复制成 ~/.dsh/master-slave-settings，
-然后用 plugin_manager 依次 install_bundle 这两个目录（先装 master-slave-settings），
-最后确认预设列表里出现「主从协作」和「主从协作 · 执行代理」。
-```
 
-Agent 会自己处理克隆、放置和安装。`master-slave-settings` 需要先装，因为它是写盘的那一方。
+协作、主代理审查和两轮返修规则已内置于预设。已装 DSH 的机器可独立安装这两个包；模型提供方与授权由目标机器的 DSH 配置。
 
 ### 方式二：手动
 
