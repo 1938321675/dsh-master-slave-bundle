@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <!-- 主会话：左上圆 -->
+  <circle cx="13" cy="12" r="5.2" fill="none" stroke="#3a6ea8" stroke-width="2.1"/>
+  <circle cx="13" cy="12" r="1.6" fill="#3a6ea8"/>
+  <!-- 执行代理：右下圆 -->
+  <circle cx="24" cy="24" r="4" fill="none" stroke="#5f8fbf" stroke-width="1.9"/>
+  <circle cx="24" cy="24" r="1.2" fill="#5f8fbf"/>
+  <!-- 派单箭头 -->
+  <path d="M16.6 15.2 21 19.6" fill="none" stroke="#3a6ea8" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M18.2 19.9 21.4 20.2 21.1 17" fill="none" stroke="#3a6ea8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 回执箭头 -->
+  <path d="M27.4 18.6C28.6 16 27.8 12.6 25 11.2" fill="none" stroke="#8fb3d4" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2.2 2.2"/>
+</svg>

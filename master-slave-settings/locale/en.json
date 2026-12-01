@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Master-slave executor model",
+    "description": "Choose the provider, model, and reasoning effort that master-slave delegations use for their executor agent under Settings > Plugins > Master-slave executor model. Saving writes the new route into dsh-master-slave's agentOptions and reloads it automatically, with no restart; delegations created afterwards use the new route while existing sessions keep theirs. Reinstalling or updating the dsh-master-slave bundle overwrites the setting, so it must be set again."
+  }
+}

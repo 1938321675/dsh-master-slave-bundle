@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Master-slave collaboration",
+    "description": "An agent preset that runs the master-slave protocol: the lead session plans, writes task cards, and reviews; code changes are carried out by a worker sub-session that returns a diff, a change summary, and verification evidence. Confirmed P0/P1 issues go back to the same worker for at most two rounds. Commits, pushes, and remote checks stay in the lead session. The bundle installs two agent declarations: \"Master-slave collaboration\" for the lead and \"Master-slave collaboration · worker\" for the executor. The lead has two delegation tools: subagent follows the route stored in the executor-model settings, and subagent_inherit follows the lead's own current model. Change the executor's default model under Settings > Plugins > Master-slave executor model."
+  }
+}

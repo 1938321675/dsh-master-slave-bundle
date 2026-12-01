@@ -1,0 +1,14 @@
+# 依赖
+node_modules/
+package-lock.json
+pnpm-lock.yaml
+
+# 运行时产物
+*.log
+.DS_Store
+Thumbs.db
+
+# 本地临时文件
+_*.mjs
+_*.cjs
+.tmp/

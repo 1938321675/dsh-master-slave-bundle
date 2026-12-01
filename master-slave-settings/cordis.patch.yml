@@ -1,0 +1,8 @@
+# dsh-master-slave-settings bundle patch
+#
+# 挂载「执行代理默认模型」设置服务。它只存偏好；实际的派单行在
+# dsh-master-slave bundle 里，通过 !!js 读取 ctx.masterSlaveExecutor。
+
+- insert:
+    - id: master-slave-settings
+      name: 'dsh-master-slave-settings'

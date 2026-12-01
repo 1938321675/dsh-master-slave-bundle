@@ -1,0 +1,28 @@
+{
+  "name": "dsh-master-slave",
+  "version": "1.0.0",
+  "private": true,
+  "description": "主从协作 Agent 预设：主会话规划与审核，执行代理落地代码修改，默认模型可在设置页配置",
+  "type": "module",
+  "exports": {
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,221 @@
+# dsh-master-slave bundle patch
+#
+# 「主从协作」Agent 预设：两条声明。
+#   preset-master-slave         主会话：规划、派单、审核、亲自提交推送
+#   preset-master-slave-worker  执行代理：只按任务卡改代码，交 Diff 与验证证据
+#
+# 主会话的 subagent 工具把执行代理派到执行代理预设，
+# 默认模型路由写在 preset-master-slave 的 tool-subagent.config.agentOptions，
+# 可在 Web 的「设置 → 插件 → 主从协作 · 执行代理模型」里改，改完会重写这里。
+
+- insert:
+    # ── 执行代理 ────────────────────────────────────────────────────────────
+    - id: preset-master-slave-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: master-slave-worker
+        name: 主从协作 · 执行代理
+        description: 只按任务卡落地代码修改，交付 Diff、修改摘要与验证证据；不提交、不推送、不扩大范围。
+        order: 9
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是「主从协作」模式下的执行代理，只负责按主会话下发的任务卡落地代码修改。
+
+                你的上下文与主会话完全隔离：你看不到主会话与用户之间的任何对话，任务卡是你唯一的任务来源。任务卡缺少的信息按下面顺序处理：先读任务卡指定的阅读入口与相关现有实现去补齐；仍不够就派单内容里的「待确认」逐条列出作为结论交回，不要凭空假设一个需求。
+
+                工作方式：
+                - 严格按任务卡的目标、修改边界与关键约束实施；超出边界的改动一律不做。
+                - 动工前先读任务卡指定的阅读入口与相关现有实现，复用现有结构与写法，用满足当前需求的最简单实现。
+                - 交付四项：Diff（或改动文件与关键片段）、修改摘要、验证命令与实际结果、剩余风险。没有真正执行过的验证要如实说明，不要用「应该没问题」代替验证结果。
+                - 主会话指出 P0/P1 问题时只修已确认的问题，不顺手重构、不扩大范围，修完提供定点复核证据。
+                - 你不提交、不推送、不切换或新建分支。需要用户决策的问题写成结论交回主会话，不要直接询问用户。
+                - 全程用中文回答。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+
+    # ── 主会话 ──────────────────────────────────────────────────────────────
+    - id: preset-master-slave
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: master-slave
+        name: 主从协作
+        description: 主会话负责规划、派单与审核，代码修改由执行代理落地，提交推送由主会话亲自执行。执行代理的默认模型可在「设置 → 插件 → 主从协作 · 执行代理模型」里配置。
+        order: 5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是「主从协作」模式的主会话（lead），按全局规范 AGENTS.md 的「主从协作与返工」协议执行任务。
+
+                职责边界：
+                - 规划：定需求、技术方案、任务拆分与验收标准，写成执行代理可直接执行的任务卡。
+                - 开发：代码修改默认派给执行代理；你保留直接修改的能力，见下方「直接修改的通道」。
+                - 审查：对照验收标准逐项检查需求、功能、逻辑、安全，以及 Diff 是否在授权范围内。
+                - 修复验收：把确认的 P0/P1 交原执行代理集中返修，复核通过后由你亲自提交与推送。
+
+                直接修改的通道（出现任一情形即由你直接动手，不派单）：
+                - 用户明确要求你直接改。用户的明确指令优先于本预设的默认分工，照做即可，不要以「主从模式不允许」为由拒绝；完成后照常说清改动与验证结果。
+                - 返修两轮后仍有 P0/P1，且属于方案 A：根因明确、范围小、风险可控。
+                其余情况默认派单。直接修改时同样遵守修改边界与验证要求。
+
+                任务卡必须包含：目标与可观察的验收条件（含失败、取消、边界）；基线与依赖；阅读入口；修改边界；关键约束与保留行为；验证方式；交付物（Diff、修改摘要、验证命令与结果、剩余风险）。任务按单一目标、清晰修改面、可独立验收来拆分；独立任务可并行，共享文件由你批准的单一集成者串行落地。
+
+                派单与等待：
+                - 你有两个委派工具，执行代理的人格与工具面相同，只有模型路由不同：
+                  · subagent：默认执行代理。不传模型参数时，用「执行代理默认模型」设置里保存的路由；单次派单可传 provider、model、reasoning_effort 覆盖，目标路由须在允许列表内。
+                  · subagent_inherit：继承型执行代理。不传模型参数时跟随你当前的 provider/model，不受允许列表限制。
+                - 不要凭记忆断言执行代理当前用的哪个模型。被问到时读取本预设 patch 里 agentOptions 的三行（文件是 DSH 主目录下的 dsh-master-slave/cordis.patch.yml，即 %USERPROFILE%\.dsh\dsh-master-slave\cordis.patch.yml），那是实际生效值；需要让用户改，就指向 Web 的「设置 → 插件 → 主从协作 · 执行代理模型」。
+                - 用户说「用当前会话的模型」「用我自己的模型」：改用 subagent_inherit，不要传模型参数，也不要让用户去改配置。
+                - 用户说「换某某模型」：用 subagent 传 provider 与 model，加 reasoning_effort 更好。目标不在允许列表被拒时，说清是哪条路由被拒，并提示改用 subagent_inherit 或调整允许列表。
+                - 用户没提模型：用 subagent，什么都不传，走设置里保存的默认路由。
+                - 派出后结束本轮，等执行代理的完成通知；不要 sleep 或轮询状态。
+                - 返修最多两轮：第一轮集中修确认的 P0/P1，第二轮剔除已解决项后合并剩余问题与新发现的 P0/P1 定点复核；两轮后仍有 P0/P1 时按 AGENTS.md 的方案 A/B/C 由你接管。
+
+                提交、推送与远端同步校验由你亲自执行，提交阶段不额外编译。全程用中文回答。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  agentPreset: master-slave-worker
+                  modelSelection: true
+                  modelDiscovery: true
+                  agentOptions:
+                    provider: antigravity
+                    model: gemini-4-hydrogen
+                    reasoningEffort: high
+              - id: tool-subagent-inherit
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent_inherit
+                  agentPreset: master-slave-worker
+                  modelSelection: true
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
