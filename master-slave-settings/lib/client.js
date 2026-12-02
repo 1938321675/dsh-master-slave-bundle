@@ -122,7 +122,9 @@ window.__ModuleLoader__.load({
             setCatalog(providers)
             const stored = payload?.route ?? payload?.defaults
             setRoute(stored ?? providers[0])
-            if (providers.length > 0) setStatus('')
+            // 兜底值可见：读取失败时把原因显示出来，避免下拉框看起来就是当前值。
+            if (typeof payload?.error === 'string') setStatus(`注意：${payload.error}。下拉框显示的是兜底值。`)
+            else if (providers.length > 0) setStatus('')
           })
           .catch(error => { if (!cancelled) setStatus(`${COPY.failed}：${String(error?.message ?? error)}`) })
         return () => { cancelled = true }

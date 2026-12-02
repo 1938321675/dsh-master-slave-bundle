@@ -2,20 +2,19 @@
  * 主从协作 · 执行代理默认模型设置（宿主半侧）。
  *
  * 默认执行代理路由写进 `dsh-master-slave` bundle 的 patch 文件：
- *
- *   plugins → delegation → tool-subagent → config.agentOptions
- *     { provider, model, reasoningEffort }
- *
- * 保存后调用 `hmr.reconcileProfile()` 让 Loader 重读 patch 并重启预设行，
- * 新派单随即使用新路由。
+ * `plugins → delegation → tool-subagent → config.agentOptions`
+ * （`{ provider, model, reasoningEffort }`）。保存后调用
+ * `hmr.reconcileProfile()` 让 Loader 重读 patch 并重启预设行，新派单随即使用新路由。
  *
  * 走静态 YAML 而不是 `!!js` 表达式：实测块标量与含冒号的裸标量都会被 YAML
- * 解析成字符串，Loader 不会求值，跨 bundle 读取因此不可靠。
+ * 解析成字符串，Loader 不会求值，跨 bundle 读取不可靠。
+ *
+ * 写入走「同目录临时文件 + rename」并做回读校验；校验不过就原子还原原文。
  *
  * @module dsh-master-slave-settings
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -26,15 +25,25 @@ export const inject = ['webServer', 'hmr']
 const PATCH_FILE = join(homedir(), '.dsh', 'dsh-master-slave', 'cordis.patch.yml')
 
 /**
- * 读不到 `agentOptions` 时的回落路由。
- *
- * 这只是兜底，不是「当前默认值」——当前的默认值在
- * `dsh-master-slave/cordis.patch.yml` 的 agentOptions 里，以那里为准。
+ * 读不到 `agentOptions` 时的回落路由。这只是兜底，不是「当前默认值」——
+ * 当前的默认值在 `dsh-master-slave/cordis.patch.yml` 的 agentOptions 里。
  */
 const DEFAULTS = { provider: 'antigravity', model: 'gemini-4-hydrogen', reasoningEffort: 'high' }
 
 /** HTTP 路由路径。 */
 const PREFIX_ROUTE = '/api/dsh-master-slave/route'
+
+/**
+ * 锚点行：行首空白 + `agentOptions:` + 行尾空白。
+ *
+ * 不能用 `/(^|\s)agentOptions:\s*$/`：那会把 `# agentOptions:` 注释行也认成锚点，
+ * 保存时会往注释里写内容，两个以上还会误报「锚点不唯一」。
+ */
+const ANCHOR = /^[ \t]*agentOptions:[ \t]*$/
+
+/** 块内子键行；`KEYS` 的顺序即缺失子键追加到块尾的顺序。 */
+const KEY_LINE = /^([ \t]*)(provider|model|reasoningEffort):[ \t]*(.*)$/
+const KEYS = ['provider', 'model', 'reasoningEffort']
 
 /**
  * 校验并规范化一条路由。
@@ -53,64 +62,124 @@ function normalizeRoute(input) {
 }
 
 /**
- * 定位 `agentOptions:` 行及其后连续的子行。
+ * 定位唯一的 `agentOptions:` 锚点行及其后连续的子行。按 `/\r?\n/` 拆行，
+ * 行内不带 `\r`，CRLF 文件下正则不会被行尾回车干扰。
+ *
  * @param text - patch 文件内容
- * @returns 锚点信息，找不到时返回 undefined
+ * @returns 行数组、锚点下标、锚点缩进、子行结束下标（半开区间）
+ * @throws 锚点缺失或不唯一
  */
 function locateBlock(text) {
-  const lines = text.split('\n')
-  const index = lines.findIndex(line => /(^|\s)agentOptions:\s*$/.test(line))
-  if (index === -1) return undefined
+  const lines = text.split(/\r?\n/)
+  const hits = lines.flatMap((line, i) => (ANCHOR.test(line) ? [i] : []))
+  if (hits.length === 0) throw new Error('patch 中找不到 agentOptions 锚点')
+  if (hits.length > 1) {
+    throw new Error(`patch 中有 ${hits.length} 个 agentOptions 锚点（第 ${hits.map(i => i + 1).join('、')} 行），必须唯一`)
+  }
+  const index = hits[0]
   const indent = lines[index].length - lines[index].trimStart().length
   let end = index + 1
   while (end < lines.length) {
     const line = lines[end]
     if (line.trim() === '') break
-    const childIndent = line.length - line.trimStart().length
-    if (childIndent <= indent) break
+    if (line.length - line.trimStart().length <= indent) break
     end += 1
   }
   return { lines, index, indent, end }
 }
 
 /**
- * 从 patch 文本里读出当前 agentOptions。
+ * 从 patch 文本里读出当前 agentOptions；`reasoningEffort` 缺失时返回空串。
  * @param text - patch 文件内容
- * @returns 当前路由，读不到时返回默认值
+ * @returns 当前路由
+ * @throws 锚点不唯一，或块内缺 provider / model
  */
 function readRoute(text) {
   const block = locateBlock(text)
-  if (block === undefined) return { ...DEFAULTS }
   const body = block.lines.slice(block.index + 1, block.end).join('\n')
-  const pick = key => body.match(new RegExp(`^\\s*${key}:\\s*(\\S+)\\s*$`, 'm'))?.[1]
+  const pick = key => body.match(new RegExp(`^[ \\t]*${key}:[ \\t]*(\\S+)[ \\t]*$`, 'm'))?.[1]
   const provider = pick('provider')
   const model = pick('model')
-  const reasoningEffort = pick('reasoningEffort') ?? ''
-  if (provider === undefined || model === undefined) return { ...DEFAULTS }
-  return { provider, model, reasoningEffort }
+  if (provider === undefined) throw new Error('patch 的 agentOptions 缺少 provider')
+  if (model === undefined) throw new Error('patch 的 agentOptions 缺少 model')
+  return { provider, model, reasoningEffort: pick('reasoningEffort') ?? '' }
 }
 
 /**
- * 把路由写回 patch 文本，只替换 agentOptions 的子行，缩进沿用原文件。
+ * 把路由写回 patch 文本：只动命中的子键行，块内其余子行原样保留。
+ * `reasoningEffort` 为空串时整行删除——写空值会让 YAML 把它解析成 null。
+ *
  * @param text - 原 patch 内容
  * @param route - 目标路由
- * @returns 替换后的文本；未找到锚点时抛错
+ * @returns 替换后的文本，换行统一为原文件的风格
+ * @throws 锚点缺失或不唯一
  */
 function renderRoute(text, route) {
   const block = locateBlock(text)
-  if (block === undefined) throw new Error('patch 中找不到 agentOptions 锚点')
   const pad = ' '.repeat(block.indent + 2)
-  const replacement = [
-    `${pad}provider: ${route.provider}`,
-    `${pad}model: ${route.model}`,
-    `${pad}reasoningEffort: ${route.reasoningEffort}`,
-  ]
-  const next = [
-    ...block.lines.slice(0, block.index + 1),
-    ...replacement,
-    ...block.lines.slice(block.end),
-  ]
-  return next.join('\n')
+  const body = []
+  const seen = new Set()
+  for (const line of block.lines.slice(block.index + 1, block.end)) {
+    const match = KEY_LINE.exec(line)
+    const key = match?.[2]
+    if (key === undefined) {
+      body.push(line)
+      continue
+    }
+    seen.add(key)
+    const value = route[key] ?? ''
+    if (value !== '') body.push(`${match[1]}${key}: ${value}`)
+  }
+  for (const key of KEYS) {
+    const value = route[key] ?? ''
+    if (!seen.has(key) && value !== '') body.push(`${pad}${key}: ${value}`)
+  }
+  // 整个文件按原风格换行拼回，避免 CRLF 文件被写成 CRLF/LF 混杂。
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  return [...block.lines.slice(0, block.index + 1), ...body, ...block.lines.slice(block.end)].join(eol)
+}
+
+/**
+ * 原子写回 patch 并做回读校验。回读抛错或三字段不一致时，把文件还原成传入的
+ * `text`（同样用临时文件 + rename），再抛错说明期望值与实际值；还原本身失败
+ * 也一并写进错误。
+ *
+ * @param text - 保存前的 patch 内容，也是失败时的还原目标
+ * @param route - 目标路由
+ * @throws 渲染、写入、rename、回读或还原失败
+ */
+function writeRoute(text, route) {
+  const swap = content => {
+    const temp = `${PATCH_FILE}.${Date.now().toString(16)}.tmp`
+    try {
+      writeFileSync(temp, content, 'utf8')
+      renameSync(temp, PATCH_FILE)
+    } catch (error) {
+      rmSync(temp, { force: true })
+      throw error
+    }
+  }
+  const abort = message => {
+    let tail = '；已还原原文件'
+    try {
+      swap(text)
+    } catch (error) {
+      tail = `；还原原文件失败：${error?.message ?? '未知原因'}`
+    }
+    throw new Error(`${message}${tail}`)
+  }
+
+  swap(renderRoute(text, route))
+  let actual
+  try {
+    actual = readRoute(readFileSync(PATCH_FILE, 'utf8'))
+  } catch (error) {
+    abort(`回读校验失败：${error?.message ?? '未知原因'}`)
+  }
+  const key = KEYS.find(name => (actual[name] ?? '') !== (route[name] ?? ''))
+  if (key !== undefined) {
+    abort(`回读校验失败：${key} 期望「${route[key] ?? ''}」，实际「${actual[key] ?? ''}」`)
+  }
 }
 
 /**
@@ -129,16 +198,20 @@ export function apply(ctx) {
         })
         res.end(JSON.stringify(body))
       }
+      // 读不到时把原因带回：界面才会显示「这是兜底值」，而不是当成当前值。
       const current = () => {
+        if (!existsSync(PATCH_FILE)) {
+          return { route: { ...DEFAULTS }, error: `找不到 bundle patch 文件：${PATCH_FILE}`, defaults: DEFAULTS }
+        }
         try {
-          return existsSync(PATCH_FILE) ? readRoute(readFileSync(PATCH_FILE, 'utf8')) : { ...DEFAULTS }
-        } catch {
-          return { ...DEFAULTS }
+          return { route: readRoute(readFileSync(PATCH_FILE, 'utf8')), defaults: DEFAULTS }
+        } catch (error) {
+          return { route: { ...DEFAULTS }, error: `读取 agentOptions 失败：${error?.message ?? '未知原因'}`, defaults: DEFAULTS }
         }
       }
 
       if (req.method === 'GET' || req.method === 'HEAD') {
-        send(200, { route: current(), defaults: DEFAULTS })
+        send(200, current())
         return
       }
       if (req.method !== 'POST') {
@@ -161,8 +234,7 @@ export function apply(ctx) {
         return
       }
       try {
-        const text = readFileSync(PATCH_FILE, 'utf8')
-        writeFileSync(PATCH_FILE, renderRoute(text, route), 'utf8')
+        writeRoute(readFileSync(PATCH_FILE, 'utf8'), route)
       } catch (error) {
         send(500, { error: `写入失败：${error?.message ?? '未知原因'}` })
         return
@@ -174,7 +246,7 @@ export function apply(ctx) {
         send(500, { error: `已写入，但重载失败：${error?.message ?? '未知原因'}；重启 DSH 后生效` })
         return
       }
-      send(200, { route: current(), applied: true })
+      send(200, { ...current(), applied: true })
     },
   }), 'master-slave-settings: 路由读写')
 }

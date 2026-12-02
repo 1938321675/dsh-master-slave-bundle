@@ -1,7 +1,7 @@
 # dsh-master-slave-settings bundle patch
 #
-# 挂载「执行代理默认模型」设置服务。它只存偏好；实际的派单行在
-# dsh-master-slave bundle 里，通过 !!js 读取 ctx.masterSlaveExecutor。
+# 挂载「执行代理默认模型」设置服务。它把选择写回
+# dsh-master-slave bundle 的 cordis.patch.yml 里的 agentOptions。
 
 - insert:
     - id: master-slave-settings
