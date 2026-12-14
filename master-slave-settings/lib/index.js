@@ -41,6 +41,16 @@ const PREFIX_ROUTE = '/api/dsh-master-slave/route'
  */
 const ANCHOR = /^[ \t]*agentOptions:[ \t]*$/
 
+/**
+ * 被管理的预设条目。设置页只管这一个预设的派单路由。
+ *
+ * 不能扫全文找锚点：同一份 patch 里 `preset-master-slave-gemini` 也带一份
+ * `tool-subagent → agentOptions`，全文扫会命中两个锚点而误判「不唯一」。
+ * 这里用行尾锚定，`preset-master-slave-worker` 与 `preset-master-slave-gemini` 都不会命中。
+ */
+const PRESET_ID = 'preset-master-slave'
+const PRESET_LINE = new RegExp(`^[ \\t]*- id: ${PRESET_ID}[ \\t]*$`)
+
 /** 块内子键行；`KEYS` 的顺序即缺失子键追加到块尾的顺序。 */
 const KEY_LINE = /^([ \t]*)(provider|model|reasoningEffort):[ \t]*(.*)$/
 const KEYS = ['provider', 'model', 'reasoningEffort']
@@ -62,19 +72,50 @@ function normalizeRoute(input) {
 }
 
 /**
- * 定位唯一的 `agentOptions:` 锚点行及其后连续的子行。按 `/\r?\n/` 拆行，
- * 行内不带 `\r`，CRLF 文件下正则不会被行尾回车干扰。
+ * 定位被管理预设的**行区间**：从 `- id: <PRESET_ID>` 起，到下一个同级或更浅层
+ * 的条目行为止（半开区间）。缩进层级沿用 Loader 的 YAML 结构，不引入解析器——
+ * 用解析器重写整份文件会重新格式化，那才是真正的风险。
+ *
+ * @param lines - 按 `/\r?\n/` 拆开的 patch 行
+ * @returns 预设区间起止下标与缩进
+ * @throws 预设缺失或不唯一
+ */
+function locatePreset(lines) {
+  const hits = lines.flatMap((line, i) => (PRESET_LINE.test(line) ? [i] : []))
+  if (hits.length === 0) throw new Error(`patch 中找不到 ${PRESET_ID} 条目`)
+  if (hits.length > 1) {
+    throw new Error(`patch 中有 ${hits.length} 个 ${PRESET_ID} 条目（第 ${hits.map(i => i + 1).join('、')} 行），必须唯一`)
+  }
+  const start = hits[0]
+  const indent = lines[start].length - lines[start].trimStart().length
+  let end = start + 1
+  while (end < lines.length) {
+    const line = lines[end]
+    const own = line.length - line.trimStart().length
+    if (line.trimStart().startsWith('- ') && own <= indent) break
+    end += 1
+  }
+  return { start, indent, end }
+}
+
+/**
+ * 定位唯一的 `agentOptions:` 锚点行及其后连续的子行，范围限定在
+ * {@link locatePreset} 给出的预设区间内。按 `/\r?\n/` 拆行，行内不带 `\r`，
+ * CRLF 文件下正则不会被行尾回车干扰。
  *
  * @param text - patch 文件内容
  * @returns 行数组、锚点下标、锚点缩进、子行结束下标（半开区间）
- * @throws 锚点缺失或不唯一
+ * @throws 预设缺失/不唯一，或预设内锚点缺失/不唯一
  */
 function locateBlock(text) {
   const lines = text.split(/\r?\n/)
-  const hits = lines.flatMap((line, i) => (ANCHOR.test(line) ? [i] : []))
-  if (hits.length === 0) throw new Error('patch 中找不到 agentOptions 锚点')
+  const preset = locatePreset(lines)
+  const hits = lines.flatMap((line, i) => (
+    i >= preset.start && i < preset.end && ANCHOR.test(line) ? [i] : []
+  ))
+  if (hits.length === 0) throw new Error(`${PRESET_ID} 内找不到 agentOptions 锚点`)
   if (hits.length > 1) {
-    throw new Error(`patch 中有 ${hits.length} 个 agentOptions 锚点（第 ${hits.map(i => i + 1).join('、')} 行），必须唯一`)
+    throw new Error(`${PRESET_ID} 内有 ${hits.length} 个 agentOptions 锚点（第 ${hits.map(i => i + 1).join('、')} 行），必须唯一`)
   }
   const index = hits[0]
   const indent = lines[index].length - lines[index].trimStart().length

@@ -5,7 +5,7 @@
  *   GET  /api/dsh-master-slave/route  读取当前路由与默认值
  *   POST /api/dsh-master-slave/route  保存新路由
  *
- * 可选模型来自 `ctx.remote.session.modelCatalog()`，因此只会列出加接可用的
+ * 可选模型来自 `ctx.remote.models.catalog()`，因此只会列出当前可路由的
  * provider/model，不会让人填到一条不存在的路由上。
  *
  * @module dsh-master-slave-settings/client
@@ -40,10 +40,10 @@ window.__ModuleLoader__.load({
     /**
      * 把 Host 的模型目录整理成「提供方 → 模型 → 强度」三层。
      *
-     * `modelCatalog()` 返回 `{ ok, value: { default, groups, failures } }`，
+     * `catalog()` 返回 `{ ok, value: { default, groups, failures } }`，
      * `groups` 里每组是 `{ id, name, models: [{ id, name, reasoning }] }`。
      *
-     * @param response - `modelCatalog()` 的原始返回
+     * @param response - `catalog()` 的原始返回
      * @returns 只保留含模型的提供方
      */
     function indexCatalog(response) {
@@ -232,15 +232,15 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      // `remote.session` 必须单独声明：`remote` 存在不代表它下面的
-      // session 命名空间已就绪，缺了它 modelCatalog() 会抛错而拿到空目录。
-      inject: ['slots', 'remote', 'remote.session'],
+      // `remote.models` 必须单独声明：模型目录由 settings-controller 提供，
+      // 挂在 models 命名空间下；session 命名空间自 DSH 0.2.3 起不再提供目录。
+      inject: ['slots', 'remote', 'remote.models'],
       apply(ctx) {
         ctx.effect(() => ctx.slots.register({
           name: 'plugins.row.config',
           key: 'dsh-master-slave-settings#master-slave-settings',
           inject: () => ({
-            loadCatalog: () => ctx.remote.session.modelCatalog(),
+            loadCatalog: () => ctx.remote.models.catalog(),
           }),
         }, ExecutorModelCard), 'master-slave-settings: 行配置页')
       },
