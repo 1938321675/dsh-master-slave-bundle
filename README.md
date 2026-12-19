@@ -25,7 +25,7 @@
 | `subagent` | 设置里保存的默认路由；单次派单可传 `provider` / `model` / `reasoning_effort` 覆盖 |
 | `subagent_inherit` | 跟随主会话当前模型，不受模型允许列表限制 |
 
-设置页位于「设置 → 插件 → 主从协作 · 执行代理模型」，三个下拉框：提供方、模型、思考强度。保存后写回 `master-slave/cordis.patch.yml` 的 `agentOptions` 并自动重载，新建派单立即生效。
+设置页位于「设置 → 插件 → 主从协作 · 执行代理模型」，三个下拉框：提供方、模型、思考强度。保存后同时写回 `master-slave/cordis.patch.yml` 中「主从协作」与「主从协作 · Gemini 文件总线」两个预设的 `agentOptions` 并自动重载，新建派单立即生效。
 
 ## 安装
 
