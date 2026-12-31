@@ -103,6 +103,10 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
 
     # ── 主会话 ──────────────────────────────────────────────────────────────
     - id: preset-master-slave
@@ -263,6 +267,10 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
 
 # ── Gemini 文件总线预设 ──────────────────────────────────────────────────
 # 与 preset-master-slave 的插件列表保持一致，仅 persona 增加文件协作约定。
@@ -452,6 +460,10 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
 
 
 # 跟随主模型：与普通主会话保持一致，仅调整派单选模规则和工具配置。
@@ -607,3 +619,7 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
